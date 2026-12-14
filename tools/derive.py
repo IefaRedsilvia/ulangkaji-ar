@@ -7,7 +7,11 @@ Input : fail JSON berformat {koleksi: {id: dokumen}}, iaitu
         - output tools/export_firestore.py
 Output: folder CSV:
         sessions.csv, subtopic_results.csv, item_responses.csv, events.csv
-        fuzzy_rows.csv  <- satu baris setiap pelajar x subtopik x sesi (Hari 1 dan 7)
+        prelim_rows.csv <- REKA BENTUK SATU SESI (v2.0): satu baris setiap
+                           pelajar x subtopik, untuk analisis awal parameter
+                           modaliti (gaze, touch, gesture, speech) dan beban kognitif
+        fuzzy_rows.csv  <- hanya untuk reka bentuk tiga sesi lama (Hari 1 dan 7);
+                           kosong jika data satu sesi
 
 Peraturan (daripada spesifikasi):
   - Hanya sesi complete = True. Jika ada beberapa cubaan, ambil cubaan
@@ -111,6 +115,7 @@ def main(src, out):
                     "uji_mean_rt_ms": r.get("uji_mean_rt_ms"),
                     "rounds_to_criterion": r.get("rounds_to_criterion"),
                     "paas": s.get("paas"),
+                    "studied_outside": s.get("studied_outside"),
                     "day0_uji_score": r0.get("uji_score"),
                     "gaze_ttt_ms": gz[0].get("gaze_ttt_ms") if gz else None,
                     "gaze_transitions": gz[0].get("gaze_transitions") if gz else None,
@@ -124,7 +129,60 @@ def main(src, out):
                 rows.append(row)
             prev = s
     write_csv(os.path.join(out, "fuzzy_rows.csv"), rows)
-    print(f"{len(chosen)} sesi lengkap, {len(rows)} baris fuzzy -> {out}")
+
+    # ---------------- analisis awal: satu sesi ----------------
+    def first(lst, key):
+        return lst[0].get(key) if lst else None
+
+    prelim = []
+    for (pid, n), sess in sorted(chosen.items()):
+        if n != 0:
+            continue
+        sid = f"{pid}_s0_a{sess.get('attempt', 1)}"
+        tlx = sess.get("nasa_tlx") or {}
+        for sub in ("S1", "S2", "S3"):
+            r = sub_by.get((sid, sub))
+            if not r:
+                continue
+            uji = items_uji[(sid, sub)]
+            by = lambda m: [x for x in uji if x.get("modality") == m]
+            gz, tc, gs, sp = by("gaze"), by("touch"), by("gesture"), by("speech")
+            row = {
+                "pid": pid, "subtopic": sub, "os": sess.get("os"), "device_model": sess.get("device_model"),
+                # prestasi dan beban kognitif
+                "uji_score": r.get("uji_score"), "uji_accuracy": (r.get("uji_score") or 0) / 5,
+                "uji_mean_rt_ms": r.get("uji_mean_rt_ms"),
+                "passed_at_uji": r.get("passed_at_uji"),
+                "time_to_criterion_s": r.get("relearn_active_s"),
+                "rounds_to_criterion": r.get("rounds_to_criterion"),
+                "subtopic_timed_out": r.get("timed_out"), "rounds_done": r.get("rounds_done"),
+                "session_timed_out": sess.get("timed_out"), "session_active_min": round((sess.get("session_active_ms") or 0) / 60000, 1),
+                "paas_uji": sess.get("paas_uji"), "paas_review": sess.get("paas_review"),
+                **{f"tlx_{k}": v for k, v in tlx.items()},
+                "tlx_raw": round(mean(tlx.values()), 1) if tlx else None,
+                # gaze
+                "gaze_correct": first(gz, "correct"), "gaze_rt_ms": first(gz, "rt_ms"),
+                "gaze_ttt_ms": first(gz, "gaze_ttt_ms"), "gaze_first_select_ms": first(gz, "gaze_first_select_ms"),
+                "gaze_transitions": first(gz, "gaze_transitions"), "gaze_reselections": first(gz, "gaze_reselections"),
+                "gaze_marker_lost_ms": first(gz, "gaze_marker_lost_ms"),
+                # touch (susun + pilih)
+                "touch_correct_n": sum(1 for x in tc if x.get("correct")) if tc else None,
+                "touch_mean_rt_ms": round(mean(x["rt_ms"] for x in tc)) if tc else None,
+                "touch_moves": sum(x.get("touch_moves", 0) or 0 for x in tc) if tc else None,
+                "touch_corrections": sum(x.get("touch_corrections", 0) or 0 for x in tc) if tc else None,
+                # gesture
+                "gesture_correct": first(gs, "correct"), "gesture_rt_ms": first(gs, "rt_ms"),
+                "gesture_latency_ms": first(gs, "gesture_latency_ms"), "gesture_moves": first(gs, "gesture_moves"),
+                "gesture_changes": first(gs, "gesture_changes"), "gesture_hand_visible_ms": first(gs, "gesture_hand_visible_ms"),
+                "gesture_input_mode": first(gs, "input_mode"), "gesture_fallback": first(gs, "gesture_fallback"),
+                # speech
+                "speech_correct": first(sp, "correct"), "speech_rt_ms": first(sp, "rt_ms"),
+                "speech_latency_ms": first(sp, "speech_latency_ms"), "speech_match": first(sp, "speech_match"),
+                "speech_failures": first(sp, "speech_failures"), "speech_input_mode": first(sp, "input_mode"),
+            }
+            prelim.append(row)
+    write_csv(os.path.join(out, "prelim_rows.csv"), prelim)
+    print(f"{len(chosen)} sesi lengkap, {len(prelim)} baris analisis awal, {len(rows)} baris fuzzy -> {out}")
 
 
 if __name__ == "__main__":

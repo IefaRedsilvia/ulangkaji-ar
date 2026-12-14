@@ -73,19 +73,18 @@ async function boot() {
 }
 
 function loginScreen(msg = '') {
-  const input = el('input', { type: 'text', id: 'pid', placeholder: 'Example: P07', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text' });
+  const input = el('input', { type: 'text', id: 'pid', placeholder: 'Example: A123456', autocomplete: 'off', autocapitalize: 'characters', inputmode: 'text' });
   const btn = el('button', { class: 'btn primary', type: 'button', text: 'Continue' });
   const err = el('p', { class: 'error', text: msg });
   screen([
     el('h1', { text: 'Activity lifecycle, in AR' }),
-    el('p', { class: 'lead', text: 'TK2323/TM2213 Mobile Programming · three short sessions over one week' }),
-    dayPills(),
-    el('label', { for: 'pid', text: 'Your participant ID' }),
+    el('p', { class: 'lead', text: 'TK2323/TM2213 Mobile Programming · one session, about 30 to 40 minutes' }),
+    el('label', { for: 'pid', text: 'Your matric number' }),
     input, err, btn,
   ]);
   btn.onclick = async () => {
     const pid = input.value.trim().toUpperCase();
-    if (!/^[A-Z0-9_-]{2,12}$/.test(pid)) { err.textContent = 'Enter the participant ID given by the researcher.'; return; }
+    if (!/^[A-Z]{1,3}\d{4,8}$/.test(pid)) { err.textContent = 'Enter your matric number, for example A123456.'; return; }
     btn.disabled = true;
     try { await enter(pid); } catch (e) { console.error(e); loginScreen('Error: ' + (e.message || e)); }
   };
@@ -109,7 +108,7 @@ async function enter(pid) {
   S.sessionNo = p.sessions_completed || 0;
 
   if (S.sessionNo >= CONFIG.SESSION_DAYS.length) {
-    screen([el('h1', { text: 'All sessions completed' }), el('p', { text: 'Thank you for taking part.' })]);
+    screen([el('h1', { text: 'Session already completed' }), el('p', { text: 'You have already completed the study session with this matric number. Thank you for taking part.' })]);
     return;
   }
   // Sekatan jarak minimum antara sesi
@@ -135,9 +134,9 @@ function consentScreen() {
     screen([
       el('h1', { text: 'Participant consent' }),
       el('div', { class: 'consent' }, [
-        el('p', { text: 'This study looks at how students review using AR. You will answer questions about the Activity Lifecycle in three sessions (Day 0, Day 1 and Day 7), each taking about 20 to 45 minutes.' }),
+        el('p', { text: 'This study looks at how students learn using AR on a phone. You will answer questions about the Activity Lifecycle and review the topic in AR in one session of about 30 to 40 minutes.' }),
         el('p', { text: 'The app records your answers, response times, camera direction (gaze), touches and spoken answers. Camera video is not stored. Speech recognition uses your browser service (Google or Apple), which may process the audio on their servers. Only the text of your answer is stored.' }),
-        el('p', { text: 'Data is identified by participant ID only, not by name or matric number. Taking part is voluntary, and you may withdraw at any time with no effect on your course marks.' }),
+        el('p', { text: 'Your matric number is stored with your data so the researcher can manage participation. Data is kept confidential, is seen only by the research team, and is reported only in summary form without names or matric numbers. Taking part is voluntary, and you may withdraw at any time with no effect on your course marks.' }),
         el('p', { class: 'small', text: '[Researcher: replace this text with the consent text approved by the UKM ethics committee.]' }),
       ]),
       el('label', { class: 'check' }, [box, ' I understand and agree to take part in this study.']),
@@ -154,8 +153,7 @@ async function sessionIntro() {
   const err = el('p', { class: 'error' });
   const step = (n, t) => el('li', {}, [el('span', { class: 'n', text: n }), el('span', { text: t })]);
   screen([
-    el('h1', { text: `Day ${day} session` }),
-    dayPills(S.sessionNo),
+    el('h1', { text: 'Your session' }),
     el('ul', { class: 'steps' }, [
       step(1, 'Place the printed marker card flat on the table.'),
       step(2, 'Make sure the room is well lit and your battery is charged.'),
@@ -210,7 +208,16 @@ async function runSession() {
       : ['Answer 15 questions without looking at any notes. Give your best answer.', 'No score is shown after each question.'],
     'Start');
   overlayMode();
-  const ujiResults = await runRound(blockOrder(ITEMS), 0);
+  // Had masa sesi: masa aktif dari mula Uji hingga akhir Ulang Kaji
+  // (masa membuka kamera dan masa apps ditinggalkan tidak dikira)
+  const cap = new ActiveTimer();
+  cap.start();
+  S.cap = cap;
+  const ujiResults = await runRound(blockOrder(ITEMS), 0, null);
+
+  // Paas 1: beban semasa menjawab Uji
+  const paasUji = await paasScreen('How much mental effort did you invest in answering these 15 questions?');
+  await Store.saveSession(S.sessionId, { paas_uji: paasUji });
 
   const bySub = {};
   for (const sub of Object.keys(SUBTOPICS)) {
@@ -225,6 +232,7 @@ async function runSession() {
       relearn_active_s: score >= CONFIG.CRITERION ? 0 : null,
       rounds_to_criterion: score >= CONFIG.CRITERION ? 0 : null,
       criterion_met: score >= CONFIG.CRITERION,
+      timed_out: false,
     }, false);
   }
 
@@ -232,21 +240,34 @@ async function runSession() {
   const toReview = Object.keys(SUBTOPICS).filter((s) => bySub[s].score < CONFIG.CRITERION);
   if (toReview.length) {
     await message('Review', [
-      'For each part below, study the content in AR. When you are ready, answer its 5 questions again. Repeat until all 5 are correct. Take as much time as you need.',
+      `For each part below, study the content in AR. When you are ready, answer its 5 questions again. Repeat until at least ${CONFIG.CRITERION} of 5 are correct. Take as much time as you need.`,
       el('div', { class: 'sub-list' }, Object.keys(SUBTOPICS).map((s) => el('div', { class: 'sub-row', style: `--c:${SUB_COLORS[s]}` }, [
         `${s} · ${SUBTOPICS[s]}`, el('small', { text: toReview.includes(s) ? 'Review' : 'Done' }),
       ]))),
     ], 'Start review');
-    for (const sub of toReview) await relearn(sub, bySub[sub].wrong);
+    for (const sub of toReview) {
+      if (capReached()) { await markTimedOut(sub, 0, null); continue; }
+      await relearn(sub, bySub[sub].wrong);
+    }
+    if (S.timedOut) {
+      logEvent({ type: 'session_time_cap', active_ms: Math.round(cap.ms) });
+      await message('Time is up for the review', ['Thank you for your effort. Two short questions about your experience remain.'], 'Continue');
+    }
   }
+  const sessionActiveMs = Math.round(cap.stop());
 
   // ---------------- PAAS / NASA-TLX ----------------
   AR.showDiagram(false);
-  const paas = await paasScreen();
-  // Soalan kawalan (Hari 1 dan 7): belajar di luar apps mencemarkan Savings %
+  // Paas 2: beban semasa Ulang Kaji (hanya jika ada ulang kaji)
+  const paasReview = toReview.length ? await paasScreen('How much mental effort did you invest in the review part (studying in AR and answering again)?') : null;
+  // Soalan kawalan (hanya reka bentuk berbilang sesi)
   const studiedOutside = S.sessionNo > 0 ? await studiedOutsideScreen() : null;
   const end = nowStamp();
-  const sessionUpdate = { paas, studied_outside: studiedOutside, end_ms: end.client_ms, end_iso: end.client_iso };
+  const sessionUpdate = {
+    paas_uji: paasUji, paas_review: paasReview, studied_outside: studiedOutside,
+    session_active_ms: sessionActiveMs, session_cap_min: CONFIG.SESSION_CAP_MIN, timed_out: !!S.timedOut,
+    end_ms: end.client_ms, end_iso: end.client_iso,
+  };
   if (S.sessionNo === CONFIG.SESSION_DAYS.length - 1) sessionUpdate.nasa_tlx = await tlxScreen();
   sessionUpdate.complete = true;
   sessionUpdate.write_errors = Store.getWriteErrors();
@@ -294,13 +315,14 @@ function blockOrder(items) {
   return Math.random() < 0.5 ? [...cam, ...other] : [...other, ...cam];
 }
 
-async function runRound(items, round, relearnTimer = null) {
+async function runRound(items, round, timers = null) {
+  const list = timers ? [].concat(timers).filter(Boolean) : (S.cap ? [S.cap] : []);
   const out = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const versionIndex = Math.floor(Math.random() * item.versions.length);
     // Masa menunggu kamera dibuka tidak dikira dalam tempoh belajar semula
-    const onCameraWait = relearnTimer ? (w) => (w ? relearnTimer.pause() : relearnTimer.resume()) : null;
+    const onCameraWait = list.length ? (w) => list.forEach((t) => (w ? t.pause() : t.resume())) : null;
     const result = await runItem(item, { versionIndex, position: i + 1, total: items.length, round, onCameraWait });
     out.push({ item, versionIndex, result });
     Store.addItemResponse({
@@ -320,34 +342,56 @@ async function interstitial() {
   await sleep(350);
 }
 
+function capReached() {
+  if (S.cap && S.cap.ms >= CONFIG.SESSION_CAP_MIN * 60000) S.timedOut = true;
+  return !!S.timedOut;
+}
+
+async function markTimedOut(sub, rounds, activeMs) {
+  await Store.saveSubtopicResult(`${S.sessionId}_${sub}`, {
+    relearn_active_s: activeMs === null ? null : Math.round(activeMs / 100) / 10,
+    rounds_done: rounds, rounds_to_criterion: null, criterion_met: false, timed_out: true,
+  });
+}
+
 async function relearn(sub, wrongFromUji) {
   const timer = new ActiveTimer();
   timer.start();
+  const both = [timer, S.cap];
+  const pauseAll = () => both.forEach((t) => t && t.pause());
+  const resumeAll = () => both.forEach((t) => t && t.resume());
   logEvent({ type: 'relearn_start', section: sub });
   let round = 0;
   let wrong = wrongFromUji;
   for (;;) {
+    if (capReached()) {
+      const ms = timer.stop();
+      logEvent({ type: 'relearn_timed_out', section: sub, rounds: round, active_ms: Math.round(ms) });
+      await markTimedOut(sub, round, ms);
+      return;
+    }
     overlayMode();
-    timer.pause(); await AR.ensureCamera(); timer.resume();   // masa membuka kamera tidak dikira
+    pauseAll(); await AR.ensureCamera(); resumeAll();   // masa membuka kamera tidak dikira
     await showContent(sub, {
       wrongItems: wrong.map((w) => w.item.versions[w.versionIndex]),
       round, logEvent,
     });
     round++;
-    const results = await runRound(blockOrder(ITEMS.filter((it) => it.subtopic === sub)), round, timer);
+    const results = await runRound(blockOrder(ITEMS.filter((it) => it.subtopic === sub)), round, both);
     const score = results.filter((r) => r.result.correct).length;
     if (score >= CONFIG.CRITERION) break;
     wrong = results.filter((r) => !r.result.correct);
+    if (capReached()) continue;   // terus ke rekod "timed out" di atas
     await message('Try again', [`${wrong.length} question(s) not yet correct. Review the content again, then try once more.`], 'Review');
   }
   const ms = timer.stop();
   logEvent({ type: 'relearn_end', section: sub, rounds: round, active_ms: Math.round(ms) });
   await Store.saveSubtopicResult(`${S.sessionId}_${sub}`, {
     relearn_active_s: Math.round(ms / 100) / 10,
-    rounds_to_criterion: round,
-    criterion_met: true,
+    rounds_to_criterion: round, rounds_done: round,
+    criterion_met: true, timed_out: false,
   });
-  await message('Part complete', [`All ${SUBTOPICS[sub]} questions are correct.`], 'Continue');
+  await message('Part complete', [`You reached the target for ${SUBTOPICS[sub]}.`], 'Continue');
 }
 
 // ------------------------------------------------------ PAPARAN UMUM
@@ -368,7 +412,7 @@ function choose(title, paras, options) {
 // Skala Paas (1992), 9 mata
 const PAAS_LABELS = ['Very, very low mental effort', 'Very low mental effort', 'Low mental effort', 'Rather low mental effort', 'Neither low nor high mental effort', 'Rather high mental effort', 'High mental effort', 'Very high mental effort', 'Very, very high mental effort'];
 
-function paasScreen() {
+function paasScreen(question = 'How much mental effort did you invest in this session?') {
   return new Promise((resolve) => {
     let val = null;
     const btn = el('button', { class: 'btn primary', type: 'button', text: 'Submit', disabled: true });
@@ -378,7 +422,7 @@ function paasScreen() {
       onclick: () => { val = i + 1; btn.disabled = false; render(); },
     })));
     render();
-    screen([el('h1', { text: 'Mental effort' }), el('p', { text: 'How much mental effort did you invest in this session?' }), list, btn]);
+    screen([el('h1', { text: 'Mental effort' }), el('p', { text: question }), list, btn]);
     btn.onclick = () => resolve(val);
   });
 }
@@ -440,7 +484,7 @@ function finishScreen(day0Ms) {
     const due = day0Ms + CONFIG.SESSION_DAYS[next] * DAY_MS;
     parts.push(el('p', { text: `Next session: Day ${CONFIG.SESSION_DAYS[next]}, ${formatDate(due)}. You will receive a reminder.` }));
   } else {
-    parts.push(el('p', { text: 'You have completed all study sessions.' }));
+    parts.push(el('p', { text: 'You have completed the study session. You may close this page.' }));
   }
   const pending = Store.getMode() === 'sheets' ? Store.pendingCount() : 0;
   const fbErrors = Store.getMode() === 'firebase' && Store.getWriteErrors() > 0;
