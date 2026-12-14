@@ -74,24 +74,86 @@ export async function start() {
   anchor.onTargetFound = () => { targetVisible = true; updateHint(); };
   anchor.onTargetLost = () => { targetVisible = false; centred = null; updateHint(); };
   raycaster = new THREE.Raycaster();
+  // Kurangkan beban GPU: iPhone melukis pada 3x piksel secara lalai (punca haba)
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   await mindar.start();
+  startLoop();
+  cameraOn = true;
+  currentMode = 'ar';
+  return currentMode;
+}
+
+function startLoop() {
+  const { renderer, scene } = mindar;
   renderer.setAnimationLoop(() => {
     updateGaze3D();
     for (const fn of frameHooks) { try { fn(); } catch (e) { console.error(e); } }
     renderer.render(scene, camera);
   });
-  currentMode = 'ar';
-  return currentMode;
+}
+
+// ---------------------------------------------------------------------
+// KAMERA HANYA BILA DIPERLUKAN (kurangkan haba dan bateri)
+// MindAR tiada fungsi jeda, jadi kamera dihentikan sepenuhnya dan dihidupkan
+// semula (cara yang sama digunakan oleh switchCamera() dalam MindAR).
+// ---------------------------------------------------------------------
+let cameraOn = false;
+let cameraBusy = null;
+export const isCameraOn = () => cameraOn;
+
+function loadingOverlay(show) {
+  let o = document.getElementById('cam-loading');
+  if (!o) {
+    o = el('div', { id: 'cam-loading' }, [el('div', { class: 'spinner' }), el('p', { text: 'Opening camera…' })]);
+    document.body.append(o);
+  }
+  o.hidden = !show;
+}
+
+export async function releaseCamera() {
+  if (currentMode !== 'ar' || !cameraOn) return;
+  if (cameraBusy) await cameraBusy;
+  if (!cameraOn) return;
+  cameraBusy = (async () => {
+    mindar.renderer.setAnimationLoop(null);
+    try { mindar.stop(); } catch (e) { console.warn(e); }
+    targetVisible = false; centred = null;
+    cameraOn = false;
+    document.body.classList.add('camera-off');
+  })();
+  await cameraBusy; cameraBusy = null;
+}
+
+export async function ensureCamera() {
+  if (currentMode !== 'ar' || cameraOn) return;
+  if (cameraBusy) { await cameraBusy; if (cameraOn) return; }
+  cameraBusy = (async () => {
+    loadingOverlay(true);
+    try {
+      await mindar.start();
+      startLoop();
+      cameraOn = true;
+      document.body.classList.remove('camera-off');
+    } finally {
+      loadingOverlay(false);
+    }
+  })();
+  try { await cameraBusy; } finally { cameraBusy = null; }
 }
 
 export async function stop() {
   if (currentMode === 'ar' && mindar) {
     mindar.renderer.setAnimationLoop(null);
-    await mindar.stop();
+    if (cameraOn) { try { await mindar.stop(); } catch { /* abaikan */ } }
+    cameraOn = false;
   }
   if (simRoot) simRoot.remove();
   currentMode = null;
 }
+
+// Soalan yang memerlukan kamera: gaze (rajah atas marker), susun (kad 3D atas
+// marker) dan kelaskan/gesture (tangan di hadapan kamera).
+export const needsCamera = (item) => ['gaze', 'order', 'classify'].includes(item.form);
 
 // ------------------------------------------------------------------ 3D
 function labelTexture(text, bg, fg) {

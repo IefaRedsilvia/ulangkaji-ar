@@ -33,6 +33,7 @@ function appbar() {
   ]);
 }
 function screen(children, cls = '') {
+  AR.releaseCamera();   // skrin biasa tidak perlukan kamera
   document.body.classList.add('screen-mode');
   document.body.dataset.sub = 'none';
   ui().replaceChildren(el('section', { class: 'screen ' + cls }, [appbar(), ...children]));
@@ -170,6 +171,7 @@ async function sessionIntro() {
     await AR.start();
     // Muat model tangan awal (kecuali iPhone: dimuat hanya bila soalan gesture pertama muncul, untuk jimat memori)
     if (AR.mode() === 'ar' && !Hand.IS_IOS) Hand.load();
+    await AR.releaseCamera();   // kebenaran kamera sudah diberi; hidupkan semula hanya bila diperlukan
   } catch (e) {
     console.error(e);
     err.textContent = 'The camera could not be opened. Allow camera access in your browser settings, then reload the page.';
@@ -208,7 +210,7 @@ async function runSession() {
       : ['Answer 15 questions without looking at any notes. Give your best answer.', 'No score is shown after each question.'],
     'Start');
   overlayMode();
-  const ujiResults = await runRound(shuffle(ITEMS), 0);
+  const ujiResults = await runRound(blockOrder(ITEMS), 0);
 
   const bySub = {};
   for (const sub of Object.keys(SUBTOPICS)) {
@@ -241,8 +243,10 @@ async function runSession() {
   // ---------------- PAAS / NASA-TLX ----------------
   AR.showDiagram(false);
   const paas = await paasScreen();
+  // Soalan kawalan (Hari 1 dan 7): belajar di luar apps mencemarkan Savings %
+  const studiedOutside = S.sessionNo > 0 ? await studiedOutsideScreen() : null;
   const end = nowStamp();
-  const sessionUpdate = { paas, end_ms: end.client_ms, end_iso: end.client_iso };
+  const sessionUpdate = { paas, studied_outside: studiedOutside, end_ms: end.client_ms, end_iso: end.client_iso };
   if (S.sessionNo === CONFIG.SESSION_DAYS.length - 1) sessionUpdate.nasa_tlx = await tlxScreen();
   sessionUpdate.complete = true;
   sessionUpdate.write_errors = Store.getWriteErrors();
@@ -269,7 +273,7 @@ async function training() {
   overlayMode();
   let again = true;
   while (again) {
-    for (const item of TRAINING_ITEMS) {
+    for (const item of [...TRAINING_ITEMS].sort((a, b) => AR.needsCamera(b) - AR.needsCamera(a))) {
       await runItem(item, { versionIndex: 0, position: 0, total: 0, training: true });
     }
     AR.showDiagram(false);
@@ -281,18 +285,29 @@ async function training() {
   await Store.saveSession(S.sessionId, { training_done: true });
 }
 
-async function runRound(items, round) {
+// Susunan soalan: dikocok dalam dua blok (perlu kamera / tidak perlu kamera),
+// dan susunan blok dirawakkan. Ini mengelakkan kamera dihidupkan dan dimatikan
+// berulang kali (punca haba), sambil kekal rawak dalam setiap blok.
+function blockOrder(items) {
+  const cam = shuffle(items.filter((it) => AR.needsCamera(it)));
+  const other = shuffle(items.filter((it) => !AR.needsCamera(it)));
+  return Math.random() < 0.5 ? [...cam, ...other] : [...other, ...cam];
+}
+
+async function runRound(items, round, relearnTimer = null) {
   const out = [];
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const versionIndex = Math.floor(Math.random() * item.versions.length);
-    const result = await runItem(item, { versionIndex, position: i + 1, total: items.length, round });
+    // Masa menunggu kamera dibuka tidak dikira dalam tempoh belajar semula
+    const onCameraWait = relearnTimer ? (w) => (w ? relearnTimer.pause() : relearnTimer.resume()) : null;
+    const result = await runItem(item, { versionIndex, position: i + 1, total: items.length, round, onCameraWait });
     out.push({ item, versionIndex, result });
     Store.addItemResponse({
       pid: S.pid, session_id: S.sessionId, session_no: S.sessionNo, attempt: S.attempt,
       item_id: item.id, subtopic: item.subtopic, version_id: versionIndex, modality: item.modality, form: item.form,
       round, position: i + 1, answer: result.answer, correct: result.correct, rt_ms: result.rt_ms,
-      input_mode: result.input_mode, ...result.metrics,
+      input_mode: result.input_mode, block: AR.needsCamera(item) ? 'camera' : 'no_camera', ...result.metrics,
     });
     await interstitial();
   }
@@ -313,12 +328,13 @@ async function relearn(sub, wrongFromUji) {
   let wrong = wrongFromUji;
   for (;;) {
     overlayMode();
+    timer.pause(); await AR.ensureCamera(); timer.resume();   // masa membuka kamera tidak dikira
     await showContent(sub, {
       wrongItems: wrong.map((w) => w.item.versions[w.versionIndex]),
       round, logEvent,
     });
     round++;
-    const results = await runRound(shuffle(ITEMS.filter((it) => it.subtopic === sub)), round);
+    const results = await runRound(blockOrder(ITEMS.filter((it) => it.subtopic === sub)), round, timer);
     const score = results.filter((r) => r.result.correct).length;
     if (score >= CONFIG.CRITERION) break;
     wrong = results.filter((r) => !r.result.correct);
@@ -363,6 +379,27 @@ function paasScreen() {
     })));
     render();
     screen([el('h1', { text: 'Mental effort' }), el('p', { text: 'How much mental effort did you invest in this session?' }), list, btn]);
+    btn.onclick = () => resolve(val);
+  });
+}
+
+function studiedOutsideScreen() {
+  return new Promise((resolve) => {
+    const opts = [['no', 'No'], ['yes', 'Yes'], ['not_sure', 'Not sure']];
+    let val = null;
+    const btn = el('button', { class: 'btn primary', type: 'button', text: 'Submit', disabled: true });
+    const list = el('div', { class: 'options' });
+    const render = () => list.replaceChildren(...opts.map(([k, l]) => el('button', {
+      class: 'option' + (val === k ? ' selected' : ''), type: 'button', text: l,
+      onclick: () => { val = k; btn.disabled = false; render(); },
+    })));
+    render();
+    screen([
+      el('h1', { text: 'One quick question' }),
+      el('p', { text: 'Since your last session, have you studied the Activity Lifecycle outside this app (for example notes, slides, videos or lab work)?' }),
+      el('p', { class: 'small', text: 'Please answer honestly. Your answer does not affect your course marks.' }),
+      list, btn,
+    ]);
     btn.onclick = () => resolve(val);
   });
 }

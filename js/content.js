@@ -29,7 +29,8 @@ const SCENARIOS = {
   back: { label: 'Press Back', from: ['resumed'], calls: ['onPause', 'onStop', 'onDestroy'], path: ['paused', 'stopped', 'destroyed'] },
 };
 
-export function showContent(subtopic, { wrongItems = [], round = 0, logEvent }) {
+export async function showContent(subtopic, { wrongItems = [], round = 0, logEvent }) {
+  await AR.ensureCamera();   // rajah AR diperlukan semasa ulang kaji
   return new Promise((resolve) => {
     AR.clearHighlights();
     document.body.dataset.sub = subtopic;
