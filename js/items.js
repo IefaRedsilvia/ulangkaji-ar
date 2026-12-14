@@ -306,6 +306,40 @@ function classifyItem(item, ctx, text) {
 // ------------------------------------------------------------- SPEECH
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+// Di iPhone (Safari), mencipta pengecam baharu atau memulakannya semula sebelum
+// sesi sebelumnya benar-benar tamat menyebabkan sesi kedua tidak menerima suara
+// (hanya kali pertama berjaya). Jadi: SATU pengecam dikongsi sepanjang sesi,
+// dihentikan dengan stop() (bukan abort), dan setiap mula baharu menunggu onend.
+let sharedRec = null;
+let recRunning = false;
+let recEndWaiters = [];
+function getRecognizer() {
+  if (!sharedRec) {
+    sharedRec = new SR();
+    sharedRec.lang = 'en-US';
+    sharedRec.interimResults = true;
+    sharedRec.continuous = false;
+    sharedRec.maxAlternatives = 3;
+  }
+  return sharedRec;
+}
+function markRecEnded() {
+  recRunning = false;
+  const w = recEndWaiters; recEndWaiters = [];
+  w.forEach((fn) => fn());
+}
+function waitRecIdle(maxMs = 2000) {
+  if (!recRunning) return Promise.resolve();
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { recRunning = false; resolve(); }, maxMs);
+    recEndWaiters.push(() => { clearTimeout(t); resolve(); });
+    try { sharedRec && sharedRec.stop(); } catch { /* abaikan */ }
+  });
+}
+function stopRec() {
+  if (recRunning) { try { sharedRec && sharedRec.stop(); } catch { /* abaikan */ } }
+}
+
 function speechItem(item, ctx, text) {
   return new Promise((resolve) => {
     AR.showDiagram(false);
@@ -325,7 +359,7 @@ function speechItem(item, ctx, text) {
     function useTyped(reason, why) {
       inputMode = 'typed';
       if (why && !fallbackReason) fallbackReason = why;
-      try { rec && rec.abort(); } catch { /* abaikan */ }
+      stopRec();
       clearTimeout(watchdog);
       clearTimeout(graceTimer);
       micBtn.hidden = true; retry.hidden = true; typeBtn.hidden = true; doneBtn.hidden = true; typed.hidden = false;
@@ -358,7 +392,7 @@ function speechItem(item, ctx, text) {
       closed = true;
       if (code) errors.push(code);
       failures++;
-      try { rec && rec.abort(); } catch { /* abaikan */ }
+      stopRec();
       resetMic("Didn't catch that. Tap to speak and try again." + (code ? ` (${code})` : ''));
     }
     function requestStop() {
@@ -366,29 +400,30 @@ function speechItem(item, ctx, text) {
       stopping = true;
       doneBtn.disabled = true;
       doneBtn.textContent = 'Processing…';
-      try { rec.stop(); } catch { /* abaikan */ }
+      stopRec();
       // beri masa untuk hasil akhir sampai selepas stop()
       graceTimer = setTimeout(() => { if (transcript) finishListening(); else fail('no-result'); }, 2000);
     }
-    function listen() {
+    let listenId = 0;
+    async function listen() {
       micPresses++;
       gotResult = false;
       closed = false;
       stopping = false;
       transcript = ''; alternatives = [];
       heard.textContent = '';
-      try {
-        rec = new SR();
-      } catch { useTyped('Speech recognition is not available. Type your answer.', 'unavailable'); return; }
-      rec.lang = 'en-US';
-      rec.interimResults = true;
-      rec.continuous = false;
-      rec.maxAlternatives = 3;
       micBtn.hidden = true;
+      status.textContent = 'Getting ready…';
+      await waitRecIdle();                       // pastikan sesi sebelumnya sudah tamat
+      const myId = ++listenId;
+      try {
+        rec = getRecognizer();
+      } catch { useTyped('Speech recognition is not available. Type your answer.', 'unavailable'); return; }
+      const mine = (fn) => (e) => { if (myId === listenId) fn(e); };
       doneBtn.hidden = false; doneBtn.disabled = false; doneBtn.textContent = 'Done speaking';
       status.textContent = 'Listening… say your answer, then tap Done speaking.';
-      rec.onspeechstart = () => { if (firstSpeech === null) firstSpeech = performance.now() - shownAt; };
-      rec.onresult = (e) => {
+      rec.onspeechstart = mine(() => { if (firstSpeech === null) firstSpeech = performance.now() - shownAt; });
+      rec.onresult = mine((e) => {
         let finalAlts = null, interim = '';
         for (let i = 0; i < e.results.length; i++) {
           const r = e.results[i];
@@ -402,8 +437,8 @@ function speechItem(item, ctx, text) {
         transcript = alts[0].trim();
         heard.textContent = `Heard: "${transcript}"`;
         if (finalAlts) finishListening();
-      };
-      rec.onerror = (e) => {
+      });
+      rec.onerror = mine((e) => {
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
           errors.push(e.error);
           useTyped('Speech recognition is not allowed on this phone (check that Dictation is on). Type your answer.', e.error);
@@ -411,23 +446,30 @@ function speechItem(item, ctx, text) {
         }
         if (e.error === 'aborted') return;
         if (transcript) finishListening(); else fail(e.error);
-      };
-      rec.onend = () => {
+      });
+      const onEndMine = mine(() => {
         if (gotResult || closed) return;
         if (transcript) finishListening();
         else if (!stopping) fail('ended-without-result');
         // jika sedang stopping, tunggu graceTimer
-      };
+      });
+      rec.onend = (e) => { markRecEnded(); onEndMine(e); };
       clearTimeout(watchdog);
       watchdog = setTimeout(requestStop, 10000);
-      try { rec.start(); } catch (err) { useTyped('Speech recognition could not start. Type your answer.', 'start_failed'); }
+      try {
+        rec.start();
+        recRunning = true;
+      } catch (err) {
+        // InvalidStateError: masih berjalan. Hentikan, tunggu, cuba sekali lagi.
+        try { await waitRecIdle(); rec.start(); recRunning = true; } catch { useTyped('Speech recognition could not start. Type your answer.', 'start_failed'); }
+      }
     }
     doneBtn.onclick = requestStop;
     function finishListening() {
       if (gotResult) return;
       gotResult = true;
       clearTimeout(watchdog); clearTimeout(graceTimer);
-      try { rec && rec.abort(); } catch { /* abaikan */ }
+      stopRec();
       submit.disabled = !transcript;
       doneBtn.hidden = true;
       micBtn.hidden = true;
@@ -438,12 +480,12 @@ function speechItem(item, ctx, text) {
       status.textContent = 'Check what was heard, then submit or say it again.';
     }
     micBtn.onclick = listen;
-    retry.onclick = () => { retries++; submit.disabled = true; retry.hidden = true; listen(); };
+    retry.onclick = () => { retries++; submit.disabled = true; retry.hidden = true; heard.textContent = ''; listen(); };
 
     submit.onclick = () => {
       rt.stop();
       clearTimeout(watchdog); clearTimeout(graceTimer);
-      try { rec && rec.abort(); } catch { /* abaikan */ }
+      stopRec();
       const cands = (inputMode === 'typed' ? [transcript] : alternatives).map(normaliseSpeech);
       const match = speechMatch(cands, item.accept);
       const correct = match !== 'none';
