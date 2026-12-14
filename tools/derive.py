@@ -160,6 +160,13 @@ def main(src, out):
                 "paas_uji": sess.get("paas_uji"), "paas_review": sess.get("paas_review"),
                 **{f"tlx_{k}": v for k, v in tlx.items()},
                 "tlx_raw": round(mean(tlx.values()), 1) if tlx else None,
+                # usaha mental bagi setiap modaliti (Pilihan A: Paas selepas setiap soalan Uji)
+                "gaze_paas_item": first(gz, "paas_item"),
+                "touch_paas_item": round(mean(x["paas_item"] for x in tc if x.get("paas_item") is not None), 2) if any(x.get("paas_item") is not None for x in tc) else None,
+                "gesture_paas_item": first(gs, "paas_item"),
+                "speech_paas_item": first(sp, "paas_item"),
+                # usaha mental bagi setiap modaliti (Pilihan B: akhir sesi)
+                **{f"modality_effort_{k}": v for k, v in (sess.get("modality_effort") or {}).items()},
                 # gaze
                 "gaze_correct": first(gz, "correct"), "gaze_rt_ms": first(gz, "rt_ms"),
                 "gaze_ttt_ms": first(gz, "gaze_ttt_ms"), "gaze_first_select_ms": first(gz, "gaze_first_select_ms"),

@@ -268,6 +268,7 @@ async function runSession() {
     session_active_ms: sessionActiveMs, session_cap_min: CONFIG.SESSION_CAP_MIN, timed_out: !!S.timedOut,
     end_ms: end.client_ms, end_iso: end.client_iso,
   };
+  sessionUpdate.modality_effort = await modalityEffortScreen();
   if (S.sessionNo === CONFIG.SESSION_DAYS.length - 1) sessionUpdate.nasa_tlx = await tlxScreen();
   sessionUpdate.complete = true;
   sessionUpdate.write_errors = Store.getWriteErrors();
@@ -325,15 +326,81 @@ async function runRound(items, round, timers = null) {
     const onCameraWait = list.length ? (w) => list.forEach((t) => (w ? t.pause() : t.resume())) : null;
     const result = await runItem(item, { versionIndex, position: i + 1, total: items.length, round, onCameraWait });
     out.push({ item, versionIndex, result });
+    // Pilihan A: Paas selepas setiap soalan Uji (round 0). Masa menilai tidak
+    // dikira dalam had 40 minit dan tidak termasuk dalam rt_ms soalan.
+    let paasItem = null, paasItemMs = null;
+    if (round === 0) {
+      list.forEach((t) => t.pause());
+      const t0 = performance.now();
+      paasItem = await itemPaasScreen();
+      paasItemMs = Math.round(performance.now() - t0);
+      list.forEach((t) => t.resume());
+    }
     Store.addItemResponse({
       pid: S.pid, session_id: S.sessionId, session_no: S.sessionNo, attempt: S.attempt,
       item_id: item.id, subtopic: item.subtopic, version_id: versionIndex, modality: item.modality, form: item.form,
       round, position: i + 1, answer: result.answer, correct: result.correct, rt_ms: result.rt_ms,
-      input_mode: result.input_mode, block: AR.needsCamera(item) ? 'camera' : 'no_camera', ...result.metrics,
+      input_mode: result.input_mode, block: AR.needsCamera(item) ? 'camera' : 'no_camera',
+      paas_item: paasItem, paas_item_ms: paasItemMs, ...result.metrics,
     });
-    await interstitial();
+    if (round !== 0) await interstitial();
   }
   return out;
+}
+
+// Paas pantas selepas setiap soalan: satu sentuhan, tiada butang Submit.
+// Tidak memanggil screen() supaya kamera tidak dimatikan di antara soalan.
+function itemPaasScreen() {
+  return new Promise((resolve) => {
+    AR.showDiagram(false);
+    AR.setCrosshair(false);
+    let done = false;
+    const row = el('div', { class: 'paas-row' }, Array.from({ length: 9 }, (_, i) => el('button', {
+      class: 'paas-btn', type: 'button', text: String(i + 1), 'aria-label': PAAS_LABELS.at(i),
+      onclick: (e) => {
+        if (done) return;
+        done = true;
+        e.currentTarget.classList.add('selected');
+        setTimeout(() => resolve(i + 1), 180);
+      },
+    })));
+    ui().replaceChildren(el('section', { class: 'panel panel-full panel-paas' }, [
+      el('p', { class: 'q-meta', text: 'Answer recorded' }),
+      el('p', { class: 'q-text', text: 'How much mental effort did you invest in this question?' }),
+      row,
+      el('div', { class: 'paas-ends' }, [el('span', { text: '1 = Very, very low' }), el('span', { text: '5 = Neither' }), el('span', { text: '9 = Very, very high' })]),
+    ]));
+  });
+}
+
+// Pilihan B: usaha mental bagi setiap modaliti (Paas diadaptasi), pada akhir sesi
+const MODALITY_QS = [
+  ['gaze', 'pointing your phone at the 3D diagram (gaze)', 'Gaze'],
+  ['touch', 'dragging the 3D cards with your finger (touch)', 'Touch'],
+  ['gesture', 'pinching the cards with your hand in front of the camera (gesture)', 'Gesture'],
+  ['speech', 'saying your answer aloud (speech)', 'Speech'],
+];
+function modalityEffortScreen() {
+  return new Promise((resolve) => {
+    const vals = {};
+    const btn = el('button', { class: 'btn primary', type: 'button', text: 'Submit', disabled: true });
+    const cards = MODALITY_QS.map(([key, text, tag]) => {
+      const row = el('div', { class: 'paas-row' });
+      const render = () => row.replaceChildren(...Array.from({ length: 9 }, (_, i) => el('button', {
+        class: 'paas-btn' + (vals[key] === i + 1 ? ' selected' : ''), type: 'button', text: String(i + 1), 'aria-label': PAAS_LABELS.at(i),
+        onclick: () => { vals[key] = i + 1; render(); btn.disabled = Object.keys(vals).length < MODALITY_QS.length; },
+      })));
+      render();
+      return el('div', { class: 'tlx' }, [el('span', { class: 'sub-pill', text: tag }), el('p', { class: 'q-text small-q', text: `…${text}?` }), row]);
+    });
+    screen([
+      el('h1', { text: 'Effort for each way of answering' }),
+      el('p', { text: 'How much mental effort did it take you to answer by…' }),
+      el('div', { class: 'paas-ends' }, [el('span', { text: '1 = Very, very low' }), el('span', { text: '9 = Very, very high' })]),
+      ...cards, btn,
+    ]);
+    btn.onclick = () => resolve(vals);
+  });
 }
 
 async function interstitial() {

@@ -38,7 +38,7 @@ export const CONFIG = {
   // Ulang Kaji dihentikan selepas pusingan semasa, kemudian terus ke Paas dan NASA-TLX.
   SESSION_CAP_MIN: 40,
   CONSENT_VERSION: 'v1-2026-11',
-  APP_VERSION: '2.0.0',
+  APP_VERSION: '2.1.1',
 };
 
 if (CONFIG.DEV) CONFIG.MIN_GAP_DAYS = [null];

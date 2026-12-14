@@ -238,3 +238,11 @@ body.screen-mode #screen-board { display: none; }
 #cam-loading .spinner { width: 40px; height: 40px; border-radius: 50%; border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 body.camera-off { background: #1a1f2a; }
+
+/* ---------- Paas pantas (setiap soalan) dan Paas modaliti ---------- */
+.panel-paas { display: flex; flex-direction: column; justify-content: center; }
+.paas-row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; margin: 10px auto 6px; width: 100%; }
+.paas-btn { width: 100%; aspect-ratio: 1; min-height: 30px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--card); font: 700 16px var(--f-b); color: var(--ink); padding: 0; }
+.paas-btn.selected { background: var(--primary); border-color: var(--primary); color: #fff; }
+.paas-ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 6px; }
+.small-q { font-size: 15px; margin: 6px 0 2px; }
