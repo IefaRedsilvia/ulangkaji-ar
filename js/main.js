@@ -16,7 +16,8 @@ import * as Store from './store.js';
 // ============================================================ TETAPAN
 const SIM_ONLY = false; // true = tiada kamera/mikrofon
 const SET = {
-  STEP_MS: 1100,
+  STEP_MS: 1500, // masa setiap callback menyala dalam teka-teki (Perhati)
+  LEARN_STEP_MS: 2000, // masa setiap callback menyala semasa Belajar (lebih perlahan)
   HOLD_MS: 600
 };
 const MARKERS = CONFIG.MARKER_SRC;
@@ -329,7 +330,7 @@ function putCard(c, act) { // kad pada skrin, telefon maya di atasnya
   pose0(c);
 }
 // Jalankan satu kad: peta menyala, telefon berubah, langkah demi langkah
-async function run(c, each) {
+async function run(c, each, stepMs = SET.STEP_MS) {
   const me = ++token;
   clearMap();
   pose0(c);
@@ -347,7 +348,7 @@ async function run(c, each) {
     }
     paint();
     each?.(cb, cap, i);
-    await sleep(SET.STEP_MS);
+    await sleep(stepMs);
   }
   return me === token;
 }
@@ -699,13 +700,14 @@ function learn(i) {
   token++;
   clearMap();
   const go = async () => {
+    // Penerangan penuh dipaparkan sepanjang animasi, supaya pelajar sempat membaca
     const ok = await run(c, (cb, cap, k) => show({
-      step,
+      step: `${step}: ${a.name}`,
       title: `${k + 1}. ${cb}()`,
       todo: `The app is now: ${cap.toLowerCase()}`,
       map: true,
-      info: 'Watch the map and the phone.'
-    }));
+      info: `${a.you} ${a.why}`
+    }), SET.LEARN_STEP_MS);
     if (!ok) return;
     show({
       step: `${step}: ${a.name}`,
