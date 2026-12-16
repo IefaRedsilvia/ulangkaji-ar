@@ -208,9 +208,15 @@ export async function getParticipant(pid) {
       if (!out.ok && out.error === 'token') throw new Error('APP_TOKEN does not match Code.gs. If you changed Code.gs, deploy a New version.');
       if (!out.ok) throw new Error('Google Sheets error: ' + (out.error || 'unknown'));
       const remote = out.participant;
-      // Rekod tempatan mungkin lebih baharu jika ada data yang belum dihantar
-      if (remote && local && (local.sessions_completed || 0) > (remote.sessions_completed || 0)) return local;
-      return remote || local;
+      // Google Sheets ialah rujukan utama. Salinan dalam telefon hanya diguna jika
+      // masih ada data peserta ini yang belum dihantar (contoh: internet terputus).
+      const pending = readJSON(OUTBOX_KEY, []).some((r) => r.collection === 'participants' && r.id === pid);
+      if (pending && local && (!remote || (local.sessions_completed || 0) > (remote.sessions_completed || 0))) return local;
+      // Selaraskan salinan telefon dengan Sheets (rekod yang dipadam di Sheets dilupakan)
+      const all = readJSON(LOCAL_PARTICIPANTS, {});
+      if (remote) all[pid] = remote; else delete all[pid];
+      writeJSON(LOCAL_PARTICIPANTS, all);
+      return remote;
     } catch (e) {
       console.warn('Tidak dapat membaca peserta dari Sheets; guna salinan tempatan', e);
       if (local) return local;

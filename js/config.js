@@ -24,5 +24,5 @@ export const CONFIG = {
   // Label kajian dalam data
   STUDY: 'usability',
   CONSENT_VERSION: 'v3-usability-2026-12',
-  APP_VERSION: '3.1.0',
+  APP_VERSION: '3.1.1',
 };
