@@ -197,6 +197,9 @@ def main(src, out, yakin=3):
             row[f"s{s}_median_rt_s"] = round(median([r["rt_ms"] for r in rs if r["rt_ms"] is not None]) / 1000, 2) if any(r["rt_ms"] is not None for r in rs) else None
             ss = sess_rows.get((pid, s), {})
             row[f"s{s}_duration_min"] = round(num(ss.get("duration_ms")) / 60000, 2) if num(ss.get("duration_ms")) else None
+            row[f"s{s}_puzzles_min"] = round(num(ss.get("puzzles_ms")) / 60000, 2) if num(ss.get("puzzles_ms")) else None
+            rts = [r["rt_ms"] for r in rs if r["rt_ms"] is not None]
+            row[f"s{s}_answer_total_s"] = round(sum(rts) / 1000, 1) if rts else None
         for s in (1, 2):
             rs = [r for r in clean if r["pid"] == pid and r["session"] == s]
             row[f"s{s}_condition"] = rs[0]["condition"] if rs else None

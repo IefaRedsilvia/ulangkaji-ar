@@ -88,7 +88,8 @@ ol.list b.yes{background:var(--ok)}ol.list b.no{background:var(--bad)}
 .list.compact{gap:6px;font-size:15px;line-height:1.3}
 ol.list.compact li{grid-template-columns:26px 1fr;gap:9px}
 ol.list.compact b{width:26px;height:26px;font-size:14px}
-#stage>#view.done{display:flex;flex-direction:column;justify-content:center;align-items:stretch}
+#stage>#view.done{display:flex;flex-direction:column;justify-content:safe center;align-items:stretch;overflow-y:auto}
+#stage>#view>#text{align-self:stretch;justify-self:stretch;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-bottom:6px}
 #note{max-width:430px;margin:10px auto 0;text-align:left}
 #note .legend{margin:0 0 8px;font-size:14px;color:#5b6478;text-align:center}
 #note .warn{background:#fff3c4;border:2px solid var(--sun);border-left:6px solid var(--berry);border-radius:10px;padding:10px 12px;font-size:15px;line-height:1.35}

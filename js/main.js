@@ -573,6 +573,7 @@ function allDone() {
 function beginSession() {
   P.t0 = Date.now();
   P.run = Math.random().toString(36).slice(2, 10); // asingkan cubaan berulang dengan kod yang sama
+  P.pz0 = null;
   P.sid = `${P.pid}_s${P.session}`;
   P.order = ASK.map((_, i) => i);
   if (recall()) { // Sesi 2: susunan soalan dikocok
@@ -833,6 +834,7 @@ let r = null; // keadaan soalan semasa
 const N = ASK.length;
 function puzzle(i, retry) {
   token++;
+  if (i === 0 && !retry && !P.pz0) P.pz0 = Date.now(); // masa teka-teki bermula (Puzzle 1 / Question 1 dipaparkan)
   const q = ASK[P.order[i]];
   r = {
     i,
@@ -1303,6 +1305,7 @@ function explain(rec, marks) {
 // ============================================================ TAMAT
 async function finish() {
   token++;
+  const pzEnd = Date.now(); // masa teka-teki tamat (puzzle terakhir selesai)
   stopAR();
   const rows = data.filter((x) => x.run_id === P.run && x.attempt === 1);
   const first = P.order.map((k) => rows.find((x) => x.question === ASK[k].card));
@@ -1319,6 +1322,12 @@ async function finish() {
     status: 'completed',
     ended_iso: new Date(end).toISOString(),
     duration_ms: end - P.t0,
+    // Masa bahagian teka-teki sahaja: Puzzle 1 dipaparkan -> puzzle terakhir selesai
+    puzzles_start_iso: P.pz0 ? new Date(P.pz0).toISOString() : null,
+    puzzles_end_iso: new Date(pzEnd).toISOString(),
+    puzzles_ms: P.pz0 ? pzEnd - P.pz0 : null,
+    // Jumlah masa menjawab sahaja (rt_ms cubaan pertama, tanpa maklum balas/cubaan kedua)
+    answer_ms_total: rows.reduce((t, x) => t + (x.rt_ms || 0), 0),
     condition: mode === 'ar' ? 'ar' : 'touch',
     camera_failed: P.cameraFailed,
     n_right_first: n,
