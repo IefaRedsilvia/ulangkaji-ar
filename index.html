@@ -1,30 +1,103 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#1d2b44">
-  <title>AR Review Study: Activity Lifecycle</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
-  <link rel="stylesheet" href="css/style.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
-      "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
-    }
-  }
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Activity lifecycle: action cards</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<!--
+  Activity Lifecycle: KAD PERBUATAN + SUARA (callback yang hilang) = satu jawapan.
+  Berasaskan prototaip SV (lifecycle-action-cards.html). Tambahan v3:
+  kod peserta, kumpulan AR/sentuh, Sesi 2 (ingatan), data ke Google Sheets.
+  Kad untuk dicetak: kad-perbuatan.pdf.
+-->
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/",
+  "mindar-image-three": "https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+} }
+</script>
+<style>
+:root{color-scheme:light;--ink:#16213a;--bg:#fff6ee;--berry:#a3194b;--sun:#ffd34d;--ok:#0f5a46;--bad:#8c1640}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:18px/1.4 "Atkinson Hyperlegible",system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;overflow:hidden;text-align:center}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:4px solid #1a5fd0;outline-offset:2px}
+header{background:var(--ink);color:#fff;padding:12px 16px;min-height:136px;display:flex;flex-direction:column;justify-content:center;gap:5px;transition:background .25s}
+header.right{background:var(--ok)}header.wrong{background:var(--bad)}
+#step{margin:0;font-size:15px}
+h1{font-size:clamp(23px,6.4vw,32px);line-height:1.15;margin:0;text-wrap:balance}
+#todo{margin:0;font-size:17px;line-height:1.35;color:var(--sun);text-wrap:balance}
+header.right #todo,header.wrong #todo{color:#fff}
+#stage{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 14px;overflow:auto}
+#stage>*{flex:none;width:min(100%,540px)}
+#slots{display:flex;justify-content:center;align-items:center;gap:8px;font-weight:700;font-size:16px}
+#slots span{border:2px dashed #8b93a5;border-radius:10px;padding:4px 10px;min-width:118px;white-space:nowrap}
+#slots .now{border-color:var(--berry);color:var(--berry);border-style:solid}
+#slots .in{background:var(--ink);border:2px solid var(--ink);color:#fff}
+#slots .yes{background:var(--ok);border-color:var(--ok)}#slots .no{background:var(--bad);border-color:var(--bad)}
+#log{background:var(--ink);color:#fff;border-radius:12px;padding:10px 14px;text-align:left;font:15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#log small{display:block;font:15px/1.35 "Atkinson Hyperlegible",sans-serif;color:#cfd6e6;margin-bottom:4px}
+#log ol{list-style:none;margin:0;padding:0}
+#log mark{background:var(--sun);color:var(--ink);border-radius:5px;padding:0 8px;font-weight:700}
+#log .end{color:#aab4c9}
+#map{display:block;height:auto;max-height:196px}
+#map text{font:700 14px "Atkinson Hyperlegible",system-ui,sans-serif;text-anchor:middle;fill:var(--ink)}
+#map .n rect{fill:#fff;stroke:#b4bac7;stroke-width:2;transition:fill .25s,stroke .25s}
+#map .e{fill:none;stroke:#b4bac7;stroke-width:2.5}
+#map .n circle,#map .n .k{opacity:0;transition:opacity .25s}
+#map .n.on rect{fill:var(--sun);stroke:var(--ink)}
+#map .n.on circle,#map .n.on .k{opacity:1}#map .n circle{fill:var(--berry)}#map .n .k{fill:#fff;font-size:13px}
+#map .n.said rect{stroke:var(--berry);stroke-width:4}
+#stage>#view{flex:1 1 180px;min-height:150px;position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center}
+#ar{position:absolute;inset:0;isolation:isolate;overflow:hidden;border-radius:12px;background:#333}
+#card{position:relative;height:100%;max-height:430px;max-width:100%;aspect-ratio:3/4;border:0;padding:0;background:none;border-radius:12px;display:block}
+#card img{position:absolute;inset:0;width:100%;height:100%;border-radius:12px}
+#card canvas{position:absolute;width:40.67%;height:54.2%;left:29.67%;top:35.15%;border-radius:8% / 4.5%;transition:transform .5s}
+#card.tap{cursor:pointer;animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.035)}}
+#deck{height:100%;max-height:520px;max-width:100%;aspect-ratio:9/8.2;display:grid;grid-template:1fr 1fr/repeat(3,1fr);gap:8px}
+#deck button{border:0;padding:0;background:none;border-radius:8px;overflow:hidden}
+#deck img{width:100%;height:100%;object-fit:contain;display:block}
+footer{padding:8px 16px 16px;display:grid;justify-items:center;gap:8px;min-height:84px;align-content:start}
+body.ar footer{min-height:126px}body.roomy footer{min-height:192px}          /* ruang kamera kekal sama saiz, supaya kad tidak terpotong */
+#info{margin:0;max-width:33em;text-wrap:balance}
+#pick{display:grid;gap:8px;width:min(100%,460px)}
+#pick button,#main{font-weight:700;min-height:48px;border-radius:14px;border:0;background:var(--berry);color:#fff;padding:6px 8px;line-height:1.2}
+#main{font-size:20px;min-height:54px;width:min(100%,380px)}
+#main:disabled{opacity:.6}
+#more{display:flex;gap:22px}#more button{background:none;border:0;text-decoration:underline;font-weight:700;font-size:16px;min-height:40px}
+ol.list{margin:0 auto;padding:0;list-style:none;text-align:left;display:grid;gap:12px;align-content:center;max-width:430px}
+ol.list li{display:grid;grid-template-columns:38px 1fr;gap:12px;align-items:center}
+ol.list b{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--berry);color:#fff}
+ol.list b.yes{background:var(--ok)}ol.list b.no{background:var(--bad)}
+@media(max-height:690px){#stage>#view.opt{display:none}header{min-height:112px;padding-block:8px}h1{font-size:21px}#todo,#info{font-size:16px}#log{font-size:13.5px;padding:7px 12px}#map{max-height:148px}#stage{gap:5px;padding-block:5px}footer{padding-bottom:10px;gap:6px}body.ar footer{min-height:112px}body.roomy footer{min-height:158px}#pick button{min-height:44px;font-size:16px}#slots span{font-size:15px;padding:2px 8px}#stage>#view{min-height:128px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---- tambahan v3: borang kod peserta, teks persetujuan, status simpan ---- */
+#form{display:grid;gap:10px;justify-items:center;align-content:center;max-width:430px;margin:0 auto}
+#form label{font-weight:700}
+#pidIn{font:700 30px/1 "Atkinson Hyperlegible",system-ui,sans-serif;text-align:center;letter-spacing:.08em;text-transform:uppercase;width:min(100%,240px);padding:12px;border:3px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink)}
+#pidIn:focus{outline:4px solid #1a5fd0;outline-offset:2px}
+#formErr{color:var(--bad);font-weight:700;margin:0;min-height:1.4em}
+#text{text-align:left;max-width:480px;margin:0 auto;font-size:16px}
+#text p{margin:0 0 10px}
+.tag{position:fixed;left:6px;bottom:4px;font-size:11px;color:#8b93a5;pointer-events:none}
+</style>
 </head>
-<body class="screen-mode" data-sub="none">
-  <div id="ar-container"></div>
-  <div id="crosshair" hidden><span></span></div>
-  <div id="ar-hint" hidden></div>
-  <main id="ui" aria-live="polite"></main>
-  <div id="mode-banner" hidden></div>
-  <script type="module" src="js/app.js"></script>
+<body>
+<header><p id="step"></p><h1 id="title">What does Android run when you use an app?</h1><p id="todo"></p></header>
+<main id="stage">
+  <div id="slots" hidden><span></span><b>+</b><span></span></div>
+  <div id="log" hidden></div>
+  <svg id="map" viewBox="0 0 400 176" role="img" aria-label="Activity lifecycle map" hidden></svg>
+  <div id="view"><div id="ar" hidden></div><div id="card" hidden></div><div id="deck" hidden></div><ol id="list" class="list" hidden></ol><div id="form" hidden><label for="pidIn">Your participant code</label><input id="pidIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="P01" maxlength="4"><p id="formErr"></p></div><div id="text" hidden></div></div>
+</main>
+<footer><p id="info" aria-live="polite"></p><div id="pick" hidden></div><button type="button" id="main"></button><div id="more"><button type="button" id="alt1" hidden></button><button type="button" id="alt2" hidden></button></div></footer>
+<p class="tag" id="tag"></p>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
