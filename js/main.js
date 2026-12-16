@@ -373,6 +373,7 @@ function show({
   opt
 }) {
   document.querySelector('header').className = tone;
+  $('note').hidden = true;
   $('step').textContent = step;
   $('title').textContent = title;
   $('todo').textContent = todo;
@@ -421,11 +422,11 @@ function show({
   });
   $('stage').scrollTop = 0;
 }
-const steps = (...t) => $('list').replaceChildren(...t.map((x, i) => el('li', {}, el('b', {
+const steps = (...t) => ($('list').className = 'list', $('list').replaceChildren(...t.map((x, i) => el('li', {}, el('b', {
   textContent: i + 1
 }), el('span', {
   textContent: x
-}))));
+})))));
 
 function deck(choose) {
   $('deck').replaceChildren(...CARDS.map((c) => el('button', {
@@ -1331,31 +1332,45 @@ async function finish() {
   });
   event('session_end', { duration_ms: end - P.t0 });
   const last = P.session >= CONFIG.SESSIONS;
+  $('list').className = 'list compact';
   const head = {
     step: `${P.pid} · Session ${P.session} finished`,
     title: `Congratulations! You have finished Session ${P.session}.`,
-    todo: last ? 'Thank you for taking part in this study.' : 'Please wait for the researcher’s instruction before you start Session 2. Do not log in again before that, because your answers may not be counted.',
+    todo: `You got ${n} of ${N} right${recall() ? '' : ' without help'}.`,
     view: 'list'
   };
-  const score = `You got ${n} of ${N} right${recall() ? '' : ' without help'}.` + (recall() ? '' : ` ! means: look at this one again. In Session 2, use the same code: ${P.pid}.`);
-  show({ ...head, info: `${score} Saving your answers… please keep this page open.` });
+  const note = () => {
+    $('note').replaceChildren(
+      ...(last ? [] : [el('div', { className: 'warn' },
+        'Please wait for the researcher’s instruction before you start Session 2. Do not log in again before that. Use the same code: ',
+        el('b', { textContent: P.pid }), '.')])
+    );
+    $('note').hidden = false;
+    $('view').className = 'done';
+  };
+  show({ ...head, info: 'Saving your answers… please keep this page open.' });
+  note();
   const ok = await Store.drain(30000);
   show({
     ...head,
-    info: ok ? `${score} Saved. You can close this page.` : `${score} ${Store.pendingCount()} answers are not sent yet. Connect to the internet, then tap the button.`,
-    ...(ok ? {} : { btn: 'Send again', act: finish2 })
+    info: ok ? 'Saved.' : `${Store.pendingCount()} answers are not sent yet. Connect to the internet, then tap the button.`,
+    ...(ok ? { btn: 'Done', act: doneScreen } : { btn: 'Send again', act: finish2 })
   });
+  note();
 }
 async function finish2() {
   $('main').disabled = true;
   $('main').textContent = 'Sending…';
   const ok = await Store.drain(30000);
   $('main').disabled = false;
-  $('main').textContent = 'Send again';
-  $('info').textContent = ok ? 'Saved. You can close this page.' : `${Store.pendingCount()} answers are not sent yet. Connect to the internet, then tap the button.`;
-  if (ok) $('main').hidden = true;
+  $('info').textContent = ok ? 'Saved.' : `${Store.pendingCount()} answers are not sent yet. Connect to the internet, then tap the button.`;
+  $('main').textContent = ok ? 'Done' : 'Send again';
+  if (ok) $('main').onclick = doneScreen;
 }
-
+function doneScreen() {
+  token++;
+  show({ step: P.pid, title: 'Thank you', todo: 'You can close this tab now.', view: null });
+}
 
 // ============================================================ KAMERA (MindAR)
 let seenNow = () => null,
