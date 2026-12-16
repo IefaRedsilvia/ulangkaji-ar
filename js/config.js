@@ -14,9 +14,9 @@ export const CONFIG = {
   // Fail sasaran MindAR untuk enam kad perbuatan (cetak kad-perbuatan.pdf)
   MARKER_SRC: 'assets/action-cards.mind',
 
-  // Kod peserta: P01 hingga P999. Kumpulan (ar/touch) ikut pilihan pelajar di skrin
+  // ID peserta = nombor matrik (contoh A123456). Kumpulan (ar/touch) ikut pilihan pelajar di skrin
   // "Do you have the six printed cards?", seperti prototaip SV.
-  PID_RE: /^P\d{2,3}$/,
+  PID_RE: /^[A-Z]{1,3}\d{4,8}$/,
 
   // Bilangan sesi: Sesi 1 (belajar + 6 teka-teki) dan Sesi 2 (6 teka-teki ingatan)
   SESSIONS: 2,
@@ -24,5 +24,5 @@ export const CONFIG = {
   // Label kajian dalam data
   STUDY: 'usability',
   CONSENT_VERSION: 'v3-usability-2026-12',
-  APP_VERSION: '3.0.3',
+  APP_VERSION: '3.1.0',
 };

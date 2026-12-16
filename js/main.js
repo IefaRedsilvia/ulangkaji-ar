@@ -483,7 +483,7 @@ function welcome(err = '') {
   show({
     step: 'Activity lifecycle',
     title: 'What does Android run when you use an app?',
-    todo: 'Type the code on your slip, for example P01. Keep the slip for Session 2.',
+    todo: 'Type your matric number, for example A123456. Use the same number in Session 2.',
     view: 'form',
     btn: 'Continue',
     act: login
@@ -494,7 +494,7 @@ function welcome(err = '') {
 async function login() {
   const pid = $('pidIn').value.trim().toUpperCase();
   if (!CONFIG.PID_RE.test(pid)) {
-    $('formErr').textContent = 'The code is P and a number, for example P01.';
+    $('formErr').textContent = 'Enter your matric number, for example A123456.';
     return;
   }
   $('main').disabled = true;
@@ -543,7 +543,7 @@ function consent() {
     el('p', { textContent: 'This is a usability test of a learning app about the Android activity lifecycle. There are two short sessions. Session 1 takes about 12 minutes today. Session 2 takes about 3 minutes, on another day.' }),
     el('p', { textContent: 'You will use six printed cards with your phone camera, and say some answers aloud. If you have no cards, you can tap them on the screen instead.' }),
     el('p', { textContent: 'The app records your answers, how long you take, how sure you are, and the text of what you say. Camera video and sound are not stored. Speech recognition uses your browser service (Google or Apple), which may process the sound on their servers.' }),
-    el('p', { textContent: 'Only your participant code is stored, not your name or matric number. The data is seen only by the research team. Taking part is voluntary. You may stop at any time, with no effect on your course marks.' })
+    el('p', { textContent: 'Your matric number is stored so the researcher can match your two sessions. Your name is not stored. The data is seen only by the research team, and your matric number will not appear in any report or paper. Taking part is voluntary. You may stop at any time, with no effect on your course marks.' })
   );
   show({
     step: `${P.pid} · Before you start`,
@@ -1342,7 +1342,7 @@ async function finish() {
   const note = () => {
     $('note').replaceChildren(
       ...(last ? [] : [el('div', { className: 'warn' },
-        'Please wait for the researcher’s instruction before you start Session 2. Do not log in again before that. Use the same code: ',
+        'Please wait for the researcher’s instruction before you start Session 2. Do not log in again before that. Use the same matric number: ',
         el('b', { textContent: P.pid }), '.')])
     );
     $('note').hidden = false;
